@@ -37,6 +37,9 @@
   const ctx = cv.getContext('2d');
   const screenEl = document.getElementById('screen');
   const inp = document.getElementById('pw');
+  // タッチ操作の端末（スマホ・iPad）か
+  const isTouch = window.matchMedia('(pointer: coarse)').matches;
+  if (isTouch) { inp.setAttribute('inputmode', 'numeric'); inp.setAttribute('pattern', '[0-9]*'); }
 
   // ===== 色 =====
   const ORANGE = '#d27a2c';
@@ -237,6 +240,13 @@
       const line = 'pass: ' + pw;
       ctx.fillText(line, x, ys[2]);
       if (Math.floor((now - t0) / 500) % 2 === 0) ctx.fillRect(x + ctx.measureText(line).width + 2, 308, 10, 20);
+      // タッチ端末でキーボードが出ていないときの案内
+      if (isTouch && document.activeElement !== inp) {
+        ctx.fillStyle = '#8a8a8a';
+        ctx.font = '18px Arial, Helvetica, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('tap to enter password', W / 2, 400);
+      }
     }
   }
 
@@ -448,8 +458,13 @@
   // ===== 入力 =====
   inp.addEventListener('input', () => {
     if (!pwReady()) { inp.value = ''; return; }
-    inp.value = inp.value.replace(/[^\x20-\x7e]/g, '').slice(0, 12);
+    // 全角の英数字・記号は半角に直す
+    inp.value = inp.value
+      .replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+      .replace(/[^\x20-\x7e]/g, '').slice(0, 12);
     pw = inp.value;
+    // タッチ端末は数字キーボードに改行キーがないので、3桁で自動判定
+    if (isTouch && pw.length >= 3) submit();
   });
   inp.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); submit(); }
