@@ -215,10 +215,16 @@
   const PW_CHAR = 0.035;   // ピピピと出る1文字の間隔（秒）
   const PW_TOTAL = PW_LINES.reduce((a, l) => a + l.length, 0);
   const pwReady = () => phase === 'password' && (performance.now() - t0) / 1000 >= PW_TOTAL * PW_CHAR;
+  // 判定待ち（タッチ端末の3桁目のあと）とエラー表示中は入力を受け付けない
+  let judgeAt = 0, errStart = 0;
+  const JUDGE_WAIT = 700;              // 3桁目を見せてから判定するまで（ミリ秒）
+  const ERR_TEXT = 'invalid password';
+  const ERR_HOLD = 1.5;                // 打ち終わってから消えるまで（秒）
+  const pwBusy = () => judgeAt > 0 || errStart > 0;
 
   function toPassword() {
     phase = 'password'; t0 = performance.now(); lastTyped = {};
-    pw = ''; inp.value = '';
+    pw = ''; inp.value = ''; judgeAt = 0; errStart = 0;
     inp.focus({ preventScroll: true });
   }
 
@@ -236,6 +242,19 @@
       n -= l.length;
       if (k > 0) ctx.fillText(l.slice(0, k), x, ys[i]);
     });
+    if (judgeAt && now >= judgeAt) submit();
+    if (errStart) {
+      const ee = (now - errStart) / 1000;
+      const k = Math.min(ERR_TEXT.length, Math.floor(ee / PW_CHAR));
+      typeTick('err', k);
+      ctx.fillStyle = TEXT_WHITE;
+      ctx.font = TERM_FONT; ctx.textAlign = 'left';
+      ctx.fillText(ERR_TEXT.slice(0, k), x, 354);
+      if (ee >= ERR_TEXT.length * PW_CHAR + ERR_HOLD) {
+        errStart = 0; lastTyped.err = 0;
+        pw = ''; inp.value = '';
+      }
+    }
     if (pwReady()) {
       const line = 'pass: ' + pw;
       ctx.fillText(line, x, ys[2]);
@@ -251,14 +270,15 @@
   }
 
   function submit() {
-    if (!pwReady()) return;
+    if (!pwReady() || errStart) return;
+    judgeAt = 0;
     if (pw === '100') {
       phase = 'normal'; normalStart = performance.now(); inp.blur();
     } else if (pw === '961') {
       inp.blur();
       startRampage();
     } else {
-      pw = ''; inp.value = '';
+      errStart = performance.now();   // エラーメッセージを出す
     }
   }
 
@@ -458,16 +478,17 @@
   // ===== 入力 =====
   inp.addEventListener('input', () => {
     if (!pwReady()) { inp.value = ''; return; }
+    if (pwBusy()) { inp.value = pw; return; }
     // 全角の英数字・記号は半角に直す
     inp.value = inp.value
       .replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
       .replace(/[^\x20-\x7e]/g, '').slice(0, 12);
     pw = inp.value;
     // タッチ端末は数字キーボードに改行キーがないので、3桁で自動判定
-    if (isTouch && pw.length >= 3) submit();
+    if (isTouch && pw.length >= 3) judgeAt = performance.now() + JUDGE_WAIT;
   });
   inp.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); submit(); }
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!judgeAt) submit(); }
   });
   window.addEventListener('keydown', e => {
     if (onAnyInput()) { e.preventDefault(); return; }
